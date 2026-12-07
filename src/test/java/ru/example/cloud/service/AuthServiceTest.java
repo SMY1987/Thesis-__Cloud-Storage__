@@ -35,6 +35,8 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         testUser = new User();
+        testUser.setLogin("user");
+        testUser.setPassword("12345");
     }
 
     @Test
@@ -84,6 +86,8 @@ class AuthServiceTest {
     @Test
     void getLoginByTokenReturnsUserLogin() {
         AuthToken authToken = new AuthToken();
+        authToken.setToken("some-token");
+        authToken.setUser(testUser);
         when(tokenRepository.findByToken("some-token")).thenReturn(Optional.of(authToken));
 
         String login = authService.getLoginByToken("some-token");

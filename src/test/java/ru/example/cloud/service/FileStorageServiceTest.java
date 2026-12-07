@@ -18,6 +18,7 @@ import ru.example.cloud.exception.AppException;
 import ru.example.cloud.repository.StorageFileRepository;
 import ru.example.cloud.repository.UserRepository;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -52,21 +53,29 @@ class FileStorageServiceTest {
     @Test
     void uploadSavesFileToStorageAndMetadataToDb() throws Exception {
         when(userRepository.findByLogin("user")).thenReturn(Optional.of(testUser));
+        // мок save проставляет id, как это сделала бы настоящая база
+        when(fileRepository.save(any(StorageFile.class))).thenAnswer(invocation -> {
+            StorageFile f = invocation.getArgument(0);
+            f.setId(1L);
+            return f;
+        });
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", "test.txt", "text/plain", "hello world".getBytes());
 
         fileStorageService.upload("user", "test.txt", file);
 
-        Path stored = tempDir.resolve("1_test.txt");
-        assertTrue(java.nio.file.Files.exists(stored));
-        assertEquals("hello world", java.nio.file.Files.readString(stored));
-
+        // путь берём из сохранённой записи, а не угадываем шаблон именования
         ArgumentCaptor<StorageFile> captor = ArgumentCaptor.forClass(StorageFile.class);
         verify(fileRepository).save(captor.capture());
         StorageFile saved = captor.getValue();
+
         assertEquals("test.txt", saved.getFilename());
         assertEquals(11L, saved.getSize());
+
+        Path stored = Path.of(saved.getStoragePath());
+        assertTrue(Files.exists(stored), "файл должен лежать по пути из метаданных: " + stored);
+        assertEquals("hello world", Files.readString(stored));
     }
 
     @Test
@@ -85,7 +94,7 @@ class FileStorageServiceTest {
         when(userRepository.findByLogin("user")).thenReturn(Optional.of(testUser));
 
         Path stored = tempDir.resolve("1_test.txt");
-        java.nio.file.Files.writeString(stored, "data");
+        Files.writeString(stored, "data");
         StorageFile metadata = new StorageFile(
                 null, "test.txt", testUser, 4L, stored.toString(), null);
         when(fileRepository.findByFilenameAndUser("test.txt", testUser))
@@ -93,7 +102,7 @@ class FileStorageServiceTest {
 
         fileStorageService.delete("user", "test.txt");
 
-        assertTrue(!java.nio.file.Files.exists(stored));
+        assertTrue(!Files.exists(stored));
         verify(fileRepository).delete(metadata);
     }
 
@@ -110,15 +119,11 @@ class FileStorageServiceTest {
     }
 
     @Test
-    void downloadReturnsReadableResource() {
+    void downloadReturnsReadableResource() throws Exception {
         when(userRepository.findByLogin("user")).thenReturn(Optional.of(testUser));
 
         Path stored = tempDir.resolve("1_test.txt");
-        try {
-            java.nio.file.Files.writeString(stored, "content");
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        Files.writeString(stored, "content");
         StorageFile metadata = new StorageFile(
                 null, "test.txt", testUser, 7L, stored.toString(), null);
         when(fileRepository.findByFilenameAndUser("test.txt", testUser))
@@ -182,9 +187,9 @@ class FileStorageServiceTest {
         List<FileResponse> result = fileStorageService.list("user", 10);
 
         assertEquals(2, result.size());
-        assertEquals("a.txt", result.get(0).getClass());
+        assertEquals("a.txt", result.get(0).getFilename());
         assertEquals(10L, result.get(0).getSize());
-        assertEquals("b.txt", result.get(1).getClass());
+        assertEquals("b.txt", result.get(1).getFilename());
         assertEquals(20L, result.get(1).getSize());
     }
 }
